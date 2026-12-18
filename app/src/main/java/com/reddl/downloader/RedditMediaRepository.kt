@@ -37,7 +37,7 @@ class RedditMediaRepository(private val context: Context) {
 
     suspend fun downloadPost(postUrl: String): DownloadResult = withContext(Dispatchers.IO) {
         // Try RapidSave first because Reddit's unauthenticated .json endpoint may return HTTP 403.
-        val rapidSaveUrl = runCatching { resolveRapidSaveDownloadUrl(postUrl) }.getOrNull()
+        val rapidSaveUrl = resolveRapidSaveDownloadUrl(postUrl)
         if (!rapidSaveUrl.isNullOrBlank()) {
             val temp = downloadToTemp(rapidSaveUrl, ".mp4")
             val name = "RedDl_${System.currentTimeMillis()}.mp4"
@@ -94,7 +94,11 @@ class RedditMediaRepository(private val context: Context) {
             if (html.isBlank()) return null
 
             val document = Jsoup.parse(html, response.request.url.toString())
-            val buttons = document.select("a.download-button[href*='download.php']")
+            val buttons = document.select(
+                ".download-button[href*='rapidsave.com/download.php'], " +
+                    ".download-button[href*='download.php'], " +
+                    "a[href*='rapidsave.com/download.php']"
+            )
             if (buttons.isEmpty()) return null
 
             val preferred = buttons.firstOrNull {
