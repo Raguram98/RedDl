@@ -15,6 +15,7 @@ import kotlinx.coroutines.withContext
 import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONObject
+import org.jsoup.Jsoup
 import org.xmlpull.v1.XmlPullParser
 import java.io.File
 import java.io.FileOutputStream
@@ -35,6 +36,15 @@ class RedditMediaRepository(private val context: Context) {
         .build()
 
     suspend fun downloadPost(postUrl: String): DownloadResult = withContext(Dispatchers.IO) {
+        // Try RapidSave first because Reddit's unauthenticated .json endpoint may return HTTP 403.
+        val rapidSaveUrl = runCatching { resolveRapidSaveDownloadUrl(postUrl) }.getOrNull()
+        if (!rapidSaveUrl.isNullOrBlank()) {
+            val temp = downloadToTemp(rapidSaveUrl, ".mp4")
+            val name = "RedDl_${System.currentTimeMillis()}.mp4"
+            saveToDownloads(temp, name, "video/mp4")
+            return@withContext DownloadResult("Reddit video", name, "Video downloaded through RapidSave and saved to Downloads/RedDl.")
+        }
+
         val post = resolvePost(postUrl)
         val video = post.optJSONObject("secure_media")?.optJSONObject("reddit_video")
             ?: post.optJSONObject("media")?.optJSONObject("reddit_video")
@@ -63,6 +73,35 @@ class RedditMediaRepository(private val context: Context) {
             val name = safeName(post.optString("title")) + ".$extension"
             saveToDownloads(temp, name, mime)
             DownloadResult(post.optString("title"), name, "Image saved to your Downloads folder.")
+        }
+    }
+
+    private fun resolveRapidSaveDownloadUrl(postUrl: String): String? {
+        val rapidSavePage = "https://rapidsave.com/info?url=" +
+            java.net.URLEncoder.encode(postUrl.trim(), "UTF-8")
+        val request = Request.Builder()
+            .url(rapidSavePage)
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36")
+            .header("Accept", "text/html,application/xhtml+xml")
+            .header("Referer", "https://rapidsave.com/")
+            .build()
+
+        client.newCall(request).execute().use { response ->
+            if (!response.isSuccessful) {
+                throw IllegalStateException("RapidSave returned HTTP ${response.code}.")
+            }
+            val html = response.body?.string().orEmpty()
+            if (html.isBlank()) return null
+
+            val document = Jsoup.parse(html, response.request.url.toString())
+            val buttons = document.select("a.download-button[href*='download.php']")
+            if (buttons.isEmpty()) return null
+
+            val preferred = buttons.firstOrNull {
+                it.text().contains("HD", ignoreCase = true)
+            } ?: buttons.first()
+            val downloadUrl = preferred.absUrl("href")
+            return downloadUrl.takeIf { it.startsWith("https://") }
         }
     }
 
