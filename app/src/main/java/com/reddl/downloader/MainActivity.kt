@@ -1,7 +1,7 @@
 package com.reddl.downloader
 
-import android.os.Bundle
 import android.net.Uri
+import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.Folder
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -29,23 +30,28 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.platform.LocalClipboardManager
+import kotlinx.coroutines.launch
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContent {
-            MaterialTheme {
+            MaterialTheme(colorScheme = darkColorScheme()) {
                 Surface(modifier = Modifier.fillMaxSize()) {
                     RedDlHome()
                 }
@@ -58,19 +64,22 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun RedDlHome() {
     var redditUrl by rememberSaveable { mutableStateOf("") }
-    val clipboardManager = LocalClipboardManager.current
     var message by rememberSaveable {
-        mutableStateOf("Paste a Reddit post link to get started.")
+        mutableStateOf("Paste a Reddit post link to download its media.")
     }
+    var downloading by remember { mutableStateOf(false) }
+    var lastSaved by rememberSaveable { mutableStateOf("") }
+
+    val clipboardManager = LocalClipboardManager.current
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    val repository = remember { RedditMediaRepository(context.applicationContext) }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
-                    Text(
-                        text = "RedDl",
-                        fontWeight = FontWeight.Bold
-                    )
+                    Text("RedDl", fontWeight = FontWeight.Bold)
                 }
             )
         }
@@ -89,7 +98,7 @@ fun RedDlHome() {
                 fontWeight = FontWeight.Bold
             )
             Text(
-                text = "Download images, GIFs and videos to your phone.",
+                text = "Download Reddit images, GIFs and videos. Video and audio streams are merged when Reddit provides both.",
                 style = MaterialTheme.typography.bodyLarge,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -105,14 +114,12 @@ fun RedDlHome() {
                 ) {
                     OutlinedTextField(
                         value = redditUrl,
-                        onValueChange = {
-                            redditUrl = it
-                            message = "Ready when you are."
-                        },
+                        onValueChange = { redditUrl = it },
                         modifier = Modifier.fillMaxWidth(),
                         label = { Text("Reddit post URL") },
                         placeholder = { Text("https://www.reddit.com/r/...") },
-                        minLines = 2
+                        minLines = 2,
+                        enabled = !downloading
                     )
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -123,32 +130,49 @@ fun RedDlHome() {
                                 val host = runCatching {
                                     Uri.parse(redditUrl.trim()).host?.lowercase()
                                 }.getOrNull()
-                                message = if (
-                                    host == "reddit.com" ||
-                                    host == "www.reddit.com" ||
-                                    host == "old.reddit.com" ||
-                                    host == "redd.it"
-                                ) {
-                                    "Reddit link recognised. The downloader engine is the next development step."
+                                if (host !in setOf("reddit.com", "www.reddit.com", "old.reddit.com", "redd.it")) {
+                                    message = "Enter a valid Reddit post URL."
                                 } else {
-                                    "Enter a valid Reddit post link."
+                                    scope.launch {
+                                        downloading = true
+                                        message = "Checking the Reddit post and downloading media…"
+                                        try {
+                                            val result = repository.downloadPost(redditUrl)
+                                            lastSaved = result.fileName
+                                            message = result.message
+                                        } catch (error: Exception) {
+                                            message = error.message ?: "Download failed. Please try again."
+                                        } finally {
+                                            downloading = false
+                                        }
+                                    }
                                 }
                             },
-                            modifier = Modifier.weight(1f)
+                            modifier = Modifier.weight(1f),
+                            enabled = !downloading && redditUrl.isNotBlank()
                         ) {
-                            Icon(Icons.Default.Download, contentDescription = null)
-                            Text("  Get media")
+                            if (downloading) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.height(18.dp),
+                                    strokeWidth = 2.dp
+                                )
+                                Text("  Downloading")
+                            } else {
+                                Icon(Icons.Default.Download, contentDescription = null)
+                                Text("  Download")
+                            }
                         }
                         Button(
                             onClick = {
                                 val copiedText = clipboardManager.getText()?.text?.trim().orEmpty()
                                 if (copiedText.isNotBlank()) {
                                     redditUrl = copiedText
-                                    message = "Link pasted from clipboard."
+                                    message = "Link pasted. Tap Download to continue."
                                 } else {
                                     message = "Your clipboard is empty."
                                 }
-                            }
+                            },
+                            enabled = !downloading
                         ) {
                             Icon(Icons.Default.ContentPaste, contentDescription = "Paste")
                         }
@@ -179,17 +203,27 @@ fun RedDlHome() {
                         .padding(20.dp),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("No downloads yet")
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(
-                        text = "Your saved Reddit media will appear here.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (lastSaved.isBlank()) {
+                        Text("No downloads in this session yet")
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Completed files are saved in Downloads/RedDl.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Text(lastSaved, fontWeight = FontWeight.SemiBold)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Saved in Downloads/RedDl",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                 }
             }
             Text(
-                text = "RedDl • Version 0.1.0",
+                text = "RedDl • Version 0.2.0",
                 modifier = Modifier.align(Alignment.CenterHorizontally),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
