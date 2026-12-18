@@ -1,0 +1,1 @@
+# RedDl release ProGuard rules.
