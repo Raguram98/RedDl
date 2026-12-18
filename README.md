@@ -1,37 +1,45 @@
 # RedDl
 
-RedDl is an Android Reddit media downloader.
+RedDl is a native Android app for saving media from Reddit posts.
 
-## Features in progress
-- Download Reddit images, GIFs, and videos
-- Preserve video audio when available
-- Built-in download gallery and history
-- Clipboard URL detection
-- Share downloaded media
-- Download progress and error handling
+## Implemented in 0.2.0
+
+- Resolve public Reddit post links using Reddit's JSON endpoint.
+- Download direct Reddit-hosted images and GIF files.
+- Download Reddit-hosted videos using the DASH manifest.
+- Merge separate video and audio tracks into an MP4 when both streams are available.
+- Save downloaded files under the phone's **Downloads/RedDl** folder on Android 10 and newer.
+- Paste a Reddit link from the clipboard.
+
+## Still in progress
+
+- Multi-image gallery downloads and a persistent in-app download gallery.
+- Download history, per-download progress, and background downloads.
+- Share actions and automatic clipboard detection.
+- More resilient handling for private, removed, rate-limited, and non-standard Reddit posts.
 
 ## Technology
-- Kotlin
-- Jetpack Compose and Material 3
-- WorkManager
-- Retrofit and OkHttp
-- Android Media3
+
+- Kotlin, Jetpack Compose, and Material 3
+- OkHttp and Kotlin coroutines
+- Android MediaExtractor and MediaMuxer
+- MediaStore for saving downloads
 
 ## Minimum Android version
+
 Android 8.0 (API 26)
 
 ## Build
-Push to `main` or manually run the **Build RedDl APK** workflow in GitHub Actions. The workflow always uploads a debug APK.
+
+Push to `main` or manually run the **Build RedDl APK** workflow in GitHub Actions. The workflow uploads a debug APK and, when signing secrets are configured, a signed release APK.
 
 ## Optional release APK signing
 
-The workflow also builds and uploads a signed release APK when all four GitHub Actions repository secrets are configured:
+The workflow uses these GitHub Actions repository secrets:
 
-- `RELEASE_KEYSTORE_BASE64`: the release keystore file encoded as Base64
-- `RELEASE_KEYSTORE_PASSWORD`: the keystore password
-- `RELEASE_KEY_ALIAS`: the key alias
-- `RELEASE_KEY_PASSWORD`: the key password
+- `RELEASE_KEYSTORE_BASE64`
+- `RELEASE_KEYSTORE_PASSWORD`
+- `RELEASE_KEY_ALIAS`
+- `RELEASE_KEY_PASSWORD`
 
-Create and securely back up your own release keystore. Never commit the keystore or its passwords to this repository. Losing the keystore can prevent you from publishing updates that install over an existing release.
-
-If the signing secrets are not configured, the debug APK still builds normally; the signed release build is skipped.
+Never commit the keystore or its passwords to this repository. Keep a secure backup of the release keystore; it is needed to sign future updates.
