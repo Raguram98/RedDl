@@ -77,21 +77,53 @@ class RedditMediaRepository(private val context: Context) {
         val jsonUrl = "$clean.json?raw_json=1"
         val request = Request.Builder()
             .url(jsonUrl)
-            .header("User-Agent", "RedDl/0.1 Android Reddit media downloader")
+            .header("User-Agent", "Mozilla/5.0 (Linux; Android 10) AppleWebKit/537.36 Chrome/131.0.0.0 Mobile Safari/537.36 RedDl/0.2")
+            .header("Accept", "application/json")
+            .header("Referer", "https://www.reddit.com/")
             .build()
 
         client.newCall(request).execute().use { response ->
+            val body = response.body?.string().orEmpty()
             if (!response.isSuccessful) {
-                throw IllegalStateException("Reddit returned HTTP ${response.code}. The post may be private, removed, or temporarily unavailable.")
+                throw IllegalStateException(
+                    "Reddit returned HTTP ${response.code}. It may be rate-limiting this request, or the post may be private or removed. Please try again later."
+                )
             }
-            val body = response.body?.string()
-                ?: throw IllegalStateException("Reddit returned an empty response.")
-            val listing = org.json.JSONArray(body)
-            return listing.getJSONObject(0)
-                .getJSONObject("data")
-                .getJSONArray("children")
-                .getJSONObject(0)
-                .getJSONObject("data")
+
+            val trimmedBody = body.trimStart()
+            if (trimmedBody.isEmpty()) {
+                throw IllegalStateException("Reddit returned an empty response. Please try again.")
+            }
+            if (!trimmedBody.startsWith("[")) {
+                val contentType = response.header("Content-Type").orEmpty()
+                if (trimmedBody.startsWith("<") || contentType.contains("text/html", ignoreCase = true)) {
+                    throw IllegalStateException(
+                        "Reddit returned a web page instead of post data. Reddit may be temporarily blocking automated requests. Try again later, or check that the post opens in your browser."
+                    )
+                }
+                throw IllegalStateException("Reddit returned an unexpected response instead of post data. Please check the link and try again.")
+            }
+
+            val listing = try {
+                org.json.JSONArray(body)
+            } catch (error: Exception) {
+                throw IllegalStateException("Reddit's post data could not be read. Please try again later.")
+            }
+
+            if (listing.length() == 0) {
+                throw IllegalStateException("Reddit did not return a post. The link may be invalid, private, or removed.")
+            }
+
+            val children = listing.optJSONObject(0)
+                ?.optJSONObject("data")
+                ?.optJSONArray("children")
+            if (children == null || children.length() == 0) {
+                throw IllegalStateException("No post was found at this Reddit link.")
+            }
+
+            return children.optJSONObject(0)
+                ?.optJSONObject("data")
+                ?: throw IllegalStateException("Reddit returned incomplete post data.")
         }
     }
 
