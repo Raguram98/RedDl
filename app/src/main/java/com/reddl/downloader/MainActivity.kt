@@ -1,6 +1,7 @@
 package com.reddl.downloader
 
 import android.os.Bundle
+import android.net.Uri
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.Arrangement
@@ -38,6 +39,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.platform.LocalClipboardManager
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,6 +58,7 @@ class MainActivity : ComponentActivity() {
 @Composable
 fun RedDlHome() {
     var redditUrl by rememberSaveable { mutableStateOf("") }
+    val clipboardManager = LocalClipboardManager.current
     var message by rememberSaveable {
         mutableStateOf("Paste a Reddit post link to get started.")
     }
@@ -117,12 +120,16 @@ fun RedDlHome() {
                     ) {
                         Button(
                             onClick = {
+                                val host = runCatching {
+                                    Uri.parse(redditUrl.trim()).host?.lowercase()
+                                }.getOrNull()
                                 message = if (
-                                    redditUrl.startsWith("https://www.reddit.com/") ||
-                                    redditUrl.startsWith("https://reddit.com/") ||
-                                    redditUrl.startsWith("https://redd.it/")
+                                    host == "reddit.com" ||
+                                    host == "www.reddit.com" ||
+                                    host == "old.reddit.com" ||
+                                    host == "redd.it"
                                 ) {
-                                    "Link accepted. Download support is being built next."
+                                    "Reddit link recognised. The downloader engine is the next development step."
                                 } else {
                                     "Enter a valid Reddit post link."
                                 }
@@ -134,7 +141,13 @@ fun RedDlHome() {
                         }
                         Button(
                             onClick = {
-                                message = "Clipboard paste will be enabled in the next stage."
+                                val copiedText = clipboardManager.getText()?.text?.trim().orEmpty()
+                                if (copiedText.isNotBlank()) {
+                                    redditUrl = copiedText
+                                    message = "Link pasted from clipboard."
+                                } else {
+                                    message = "Your clipboard is empty."
+                                }
                             }
                         ) {
                             Icon(Icons.Default.ContentPaste, contentDescription = "Paste")
